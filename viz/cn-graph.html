@@ -51,6 +51,13 @@ canvas{display:block}
 .about a{color:#E2E8F0;text-decoration:underline}
 .about .close{position:absolute;top:14px;right:16px;color:#475569;font-size:22px;cursor:pointer;background:none;border:none}
 .about .close:hover{color:#E2E8F0}
+.master-btn{display:block;width:100%;padding:10px 12px;margin:10px 0 14px;border-radius:8px;border:1px solid #334155;background:#1E293B;color:#E2E8F0;font-size:14px;font-weight:600;cursor:pointer;transition:all .15s;text-align:center}
+.master-btn:hover{border-color:#94A3B8}
+.master-btn.partial{background:rgba(251,191,36,.14);border-color:#FBBF24;color:#FBBF24}
+.master-btn.done{background:rgba(16,185,129,.18);border-color:#10B981;color:#34D399}
+.backup-bar{display:flex;gap:6px;margin-top:8px}
+.backup-btn{flex:1;padding:4px 8px;font-size:11px;border-radius:6px;border:1px solid #1E293B;background:#0F172A;color:#94A3B8;cursor:pointer}
+.backup-btn:hover{color:#E2E8F0;border-color:#334155}
 </style></head><body>
 <div class="legend-toggle" id="legendToggle">☰</div>
 <div class="legend" id="legend"><h1>中国 1-12 年级数学课程知识图谱</h1><div class="tag">270 个知识点的依赖脉络 · 覆盖义务教育与高中</div><div id="chips"></div><div style="margin-top:6px;font-size:11px;color:#475569">年级</div><div id="stageChips"></div>
@@ -152,6 +159,94 @@ document.getElementById('aboutLink').onclick=()=>{aboutEl.classList.add('on');ab
 document.getElementById('aboutClose').onclick=()=>{aboutEl.classList.remove('on');aboutBgEl.classList.remove('on')};
 aboutBgEl.onclick=()=>{aboutEl.classList.remove('on');aboutBgEl.classList.remove('on')};
 window.addEventListener('resize',resize);resize();requestAnimationFrame(frame);
+// 暴露给外部脚本（demo/测试）的控制接口
+// ===== 三态进度标记（0:未标记, 1:半生不熟, 2:已掌握）与本地存储 =====
+const STORAGE_KEY='mathmap_cn_status_v2';
+let statusMap=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
+// 兼容旧版数组格式（若曾存过）
+if(Array.isArray(statusMap)){const obj={};statusMap.forEach(idx=>obj[idx]=2);statusMap=obj}
+
+function getStatus(i){return statusMap[i]||0}
+function cycleStatus(i){
+  const cur=getStatus(i);
+  const next=(cur+1)%3;
+  if(next===0)delete statusMap[i];else statusMap[i]=next;
+  localStorage.setItem(STORAGE_KEY,JSON.stringify(statusMap));
+  updateStatusStats();
+}
+function updateStatusStats(){
+  let doneCnt=0,partialCnt=0;
+  Object.values(statusMap).forEach(v=>{if(v===2)doneCnt++;else if(v===1)partialCnt++});
+  const dEl=document.getElementById('mCount');if(dEl)dEl.textContent=doneCnt;
+  const pEl=document.getElementById('pCount');if(pEl)pEl.textContent=partialCnt;
+}
+
+const metaEl=document.querySelector('.legend .meta');
+metaEl.innerHTML='已掌握：<strong id="mCount" style="color:#34D399">0</strong> · 半生不熟：<strong id="pCount" style="color:#FBBF24">0</strong> / '+N.length+'<br>'+metaEl.innerHTML+
+'<div class="backup-bar"><button class="backup-btn" id="btnExport">导出进度</button><button class="backup-btn" id="btnImport">导入进度</button><input type="file" id="fileImport" accept=".json" style="display:none"></div>';
+updateStatusStats();
+
+document.getElementById('btnExport').onclick=()=>{
+  const blob=new Blob([JSON.stringify(statusMap)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='Lillian数学图谱进度_'+new Date().toISOString().slice(0,10)+'.json';a.click();
+};
+document.getElementById('btnImport').onclick=()=>document.getElementById('fileImport').click();
+document.getElementById('fileImport').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();r.onload=ev=>{
+    try{
+      const parsed=JSON.parse(ev.target.result);
+      if(Array.isArray(parsed)){const obj={};parsed.forEach(idx=>obj[idx]=2);statusMap=obj}
+      else if(parsed&&typeof parsed==='object'){statusMap=parsed}
+      else{alert('文件格式不正确');return}
+      localStorage.setItem(STORAGE_KEY,JSON.stringify(statusMap));
+      updateStatusStats();if(selected>=0)showPanel(selected);
+      alert('进度导入成功！');
+    }catch(err){alert('文件格式不正确')}
+  };r.readAsText(f);
+};
+
+const _origShowPanel=showPanel;
+showPanel=function(i){
+  _origShowPanel(i);
+  const st=getStatus(i);
+  const btn=document.createElement('button');
+  btn.className='master-btn'+(st===2?' done':st===1?' partial':'');
+  btn.textContent=st===2?'✓ 已掌握（点击切换为未标记）':st===1?'◐ 半生不熟（点击标记为已掌握）':'○ 未标记（点击标记为半生不熟）';
+  btn.onclick=()=>{cycleStatus(i);showPanel(i)};
+  const badges=panel.querySelector('.badges');
+  if(badges)badges.insertAdjacentElement('afterend',btn);
+  panel.querySelectorAll('.pre-item').forEach(item=>{
+    const idx=+item.dataset.i;const pSt=getStatus(idx);
+    if(pSt===2)item.innerHTML='<span style="color:#34D399;font-weight:bold;margin-right:4px">✓</span>'+item.innerHTML;
+    else if(pSt===1)item.innerHTML='<span style="color:#FBBF24;font-weight:bold;margin-right:4px">◐</span>'+item.innerHTML;
+  });
+};
+
+const _origDraw=draw;
+draw=function(){
+  _origDraw();
+  for(const i of order){
+    const st=getStatus(i);
+    if(!st)continue;
+    const n=N[i];
+    if(!active.has(n.g)||!inStage(n.grade)||n.grade/12>grow||n.grade>displayGrade)continue;
+    const sx=proj[i*3],sy=proj[i*3+1],r=nodeRad(i)*((i===selected||i===hover)?1.5:1);
+    ctx.save();
+    if(st===2){
+      ctx.setLineDash([]);
+      ctx.strokeStyle='#10B981';ctx.lineWidth=2.2;
+      ctx.beginPath();ctx.arc(sx,sy,r+3.5,0,6.2832);ctx.stroke();
+    }else if(st===1){
+      ctx.setLineDash([4,3]);
+      ctx.strokeStyle='#FBBF24';ctx.lineWidth=1.8;
+      ctx.beginPath();ctx.arc(sx,sy,r+3.5,0,6.2832);ctx.stroke();
+    }
+    ctx.restore();
+  }
+};
+
 // 暴露给外部脚本（demo/测试）的控制接口
 window.__selectByName=function(name){const i=N.findIndex(n=>n.t.includes(name));if(i>=0)selectNode(i,true);return i>=0};
 window.__clickFirstPre=function(){const btn=document.querySelector('.pre-item');if(btn){btn.click();return true}return false};
