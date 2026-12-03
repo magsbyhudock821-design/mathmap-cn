@@ -1,5 +1,5 @@
 # 中国数学课程知识图谱
-
+基于 xmonkey/mathmap-cn 开源项目修改，新增学习进度三态标记”并保留原仓库链接
 mathmap-cn · by [Xiao Bin](https://www.zhihu.com/people/xmonkey)
 
 270 个数学知识点的 3D 依赖脉络图，覆盖小学到高中（1-12 年级）完整数学课程。
